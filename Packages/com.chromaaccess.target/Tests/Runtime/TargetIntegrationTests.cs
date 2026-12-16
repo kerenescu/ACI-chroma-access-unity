@@ -158,8 +158,12 @@ namespace ChromaAccess.Targets.Tests
             return primitive;
         }
 
-        private static void AddTarget(GameObject target, TargetCategory category) =>
+        private static void AddTarget(GameObject target, TargetCategory category)
+        {
+            target.SetActive(false);
             target.AddComponent<ChromaAccessTarget>().Category = category;
+            target.SetActive(true);
+        }
 
         private static string PreferenceKey(TargetCategory category) => $"com.chromaaccess.target.v1.{(int)category}";
     }
