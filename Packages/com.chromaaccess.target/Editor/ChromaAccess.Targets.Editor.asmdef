@@ -1,0 +1,6 @@
+{
+  "name": "ChromaAccess.Targets.Editor",
+  "rootNamespace": "ChromaAccess.Targets.Editor",
+  "references": ["ChromaAccess.Targets"],
+  "includePlatforms": ["Editor"]
+}

@@ -1,0 +1,31 @@
+@startuml
+title ChromaAccess Target Architecture
+
+left to right direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+
+actor Developer
+actor Player
+
+component "ChromaAccessSettingsMenu" as Menu
+component "TargetStyles\nEnabled, color, intensity, width" as Styles
+component "ChromaAccessTarget\nCategory and source mesh" as Target
+component "Outline renderer\nOne shared material per category" as Outline
+component "URP inverted-hull shader" as Shader
+database "Local PlayerPrefs" as PlayerPrefs
+
+Player -right-> Menu : Adjusts outline
+Menu -right-> Styles : Gets and sets style
+Styles -right-> Target : Notifies matching targets
+Target -right-> Outline : Reuses source mesh
+Developer -down-> Target : Labels the prefab
+Styles -down-> PlayerPrefs : Loads and saves
+Outline -down-> Shader : Draws expanded back faces
+
+note bottom of Shader
+    Scene depth keeps the outline behind
+    opaque objects that hide the target.
+end note
+
+@enduml

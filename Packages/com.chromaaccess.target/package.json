@@ -1,0 +1,10 @@
+{
+  "name": "com.chromaaccess.target",
+  "version": "0.1.0",
+  "displayName": "ChromaAccess Target",
+  "description": "Player-configurable outlines for developer-marked meshes in Unity URP.",
+  "unity": "6000.3",
+  "dependencies": {
+    "com.unity.render-pipelines.universal": "17.3.0"
+  }
+}
