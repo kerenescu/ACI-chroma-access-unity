@@ -1,0 +1,6 @@
+{
+  "name": "ChromaAccess.Targets.Tests",
+  "rootNamespace": "ChromaAccess.Targets.Tests",
+  "references": ["ChromaAccess.Targets"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}
