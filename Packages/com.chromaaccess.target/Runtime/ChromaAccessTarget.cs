@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -11,12 +12,26 @@ namespace ChromaAccess.Targets
         [SerializeField, Tooltip("Optional. Leave empty to use the MeshRenderer on this GameObject.")]
         private MeshRenderer sourceRenderer;
 
+        [Header("Configurable role")]
+        [SerializeField] private ChromaRoleDefinition role;
+        [SerializeField] private ChromaStyleController styleController;
+        [SerializeField, Tooltip("Renderers affected by surface tint. The source renderer is used when this is empty.")]
+        private Renderer[] surfaceRenderers;
+        [SerializeField] private Transform symbolAnchor;
+        [SerializeField] private SpriteRenderer symbolRenderer;
+
         private MeshRenderer source;
         private MeshFilter sourceFilter;
         private MeshFilter outlineFilter;
         private MeshRenderer outline;
         private Material outlineMaterial;
         private int materialSlots;
+        private TargetStyle? roleOutlineStyle;
+        private readonly List<SurfaceMaterialBinding> surfaceBindings = new();
+        private bool billboard;
+        private Camera billboardCamera;
+
+        public ChromaRoleDefinition Role => role;
 
         public TargetCategory Category
         {
@@ -27,7 +42,7 @@ namespace ChromaAccess.Targets
                     return;
 
                 category = value;
-                if (isActiveAndEnabled && Application.isPlaying)
+                if (!role && isActiveAndEnabled && Application.isPlaying)
                     ApplyStyle(TargetStyles.Get(category));
             }
         }
@@ -36,14 +51,24 @@ namespace ChromaAccess.Targets
         {
             source = sourceRenderer ? sourceRenderer : GetComponent<MeshRenderer>();
             sourceFilter = source ? source.GetComponent<MeshFilter>() : null;
+            if (outline && source && outline.transform.parent != source.transform)
+                outline.transform.SetParent(source.transform, false);
+
+            if (role)
+            {
+                BindSurfaceRenderers();
+                if (styleController)
+                    styleController.Register(this);
+                else
+                    ApplyRoleStyle(ChromaStyleResolver.Resolve(role, null, false, false));
+                return;
+            }
+
             if (!sourceFilter)
             {
                 Debug.LogWarning("ChromaAccess Target needs a MeshRenderer with a MeshFilter on the same object or an assigned child.", this);
                 return;
             }
-
-            if (outline && outline.transform.parent != source.transform)
-                outline.transform.SetParent(source.transform, false);
 
             TargetStyles.Changed += OnStyleChanged;
             ApplyStyle(TargetStyles.Get(category));
@@ -54,6 +79,13 @@ namespace ChromaAccess.Targets
             TargetStyles.Changed -= OnStyleChanged;
             if (outline)
                 outline.enabled = false;
+            if (styleController)
+                styleController.Unregister(this);
+            ReleaseRoleOutline();
+            foreach (var binding in surfaceBindings)
+                binding.Restore();
+            surfaceBindings.Clear();
+            SetSymbolVisible(false);
         }
 
         private void OnDestroy()
@@ -66,6 +98,8 @@ namespace ChromaAccess.Targets
         {
             if (outline && outline.enabled)
                 SyncSource();
+            if (billboard)
+                FaceCamera();
         }
 
         private void OnStyleChanged(TargetCategory changed, TargetStyle style)
@@ -83,7 +117,118 @@ namespace ChromaAccess.Targets
                 return;
             }
 
-            Material material = OutlineMaterials.For(category, style);
+            ApplyOutlineMaterial(OutlineMaterials.For(category, style));
+        }
+
+        internal void ApplyRoleStyle(in ChromaResolvedStyle style)
+        {
+            foreach (var binding in surfaceBindings)
+            {
+                if (style.applySurfaceColor)
+                    binding.Apply(role.SurfaceColor.colorProperty, style.surfaceColor);
+                else
+                    binding.Restore();
+            }
+
+            ApplyRoleOutline(style);
+            ApplySymbol(style);
+        }
+
+        private void BindSurfaceRenderers()
+        {
+            if (surfaceRenderers == null || surfaceRenderers.Length == 0)
+            {
+                if (source)
+                    surfaceBindings.Add(new SurfaceMaterialBinding(source));
+                return;
+            }
+
+            var added = new HashSet<Renderer>();
+            foreach (var renderer in surfaceRenderers)
+            {
+                if (renderer && renderer != symbolRenderer && added.Add(renderer))
+                    surfaceBindings.Add(new SurfaceMaterialBinding(renderer));
+            }
+        }
+
+        private void ApplyRoleOutline(in ChromaResolvedStyle resolved)
+        {
+            if (!resolved.applyOutline || !sourceFilter)
+            {
+                if (outline)
+                    outline.enabled = false;
+                ReleaseRoleOutline();
+                return;
+            }
+
+            var style = new TargetStyle(true, resolved.outlineColor, resolved.outlineIntensity, resolved.outlineThickness);
+            if (roleOutlineStyle.HasValue && roleOutlineStyle.Value.Equals(style))
+            {
+                ApplyOutlineMaterial(outlineMaterial);
+                return;
+            }
+
+            ReleaseRoleOutline();
+            var material = OutlineMaterials.AcquireRoleStyle(style);
+            if (material)
+                roleOutlineStyle = style;
+            ApplyOutlineMaterial(material);
+        }
+
+        private void ReleaseRoleOutline()
+        {
+            if (!roleOutlineStyle.HasValue)
+                return;
+
+            OutlineMaterials.ReleaseRoleStyle(roleOutlineStyle.Value);
+            roleOutlineStyle = null;
+            outlineMaterial = null;
+        }
+
+        private void ApplySymbol(in ChromaResolvedStyle resolved)
+        {
+            if (!resolved.showSymbol || !symbolRenderer || symbolRenderer.gameObject == gameObject)
+            {
+                SetSymbolVisible(false);
+                return;
+            }
+
+            var symbol = symbolRenderer.transform;
+            if (symbolAnchor && symbol != symbolAnchor && !symbolAnchor.IsChildOf(symbol) && symbol.parent != symbolAnchor)
+                symbol.SetParent(symbolAnchor, false);
+            if (symbol != symbolAnchor)
+            {
+                symbol.localPosition = resolved.symbolOffset;
+                symbol.localRotation = Quaternion.identity;
+            }
+            symbol.localScale = Vector3.one * resolved.symbolScale;
+            symbolRenderer.sprite = resolved.symbolSprite;
+            SetSymbolVisible(true);
+            billboard = resolved.symbolPlacement == SymbolPlacementMode.BillboardToCamera;
+            if (billboard)
+                FaceCamera();
+        }
+
+        private void SetSymbolVisible(bool visible)
+        {
+            if (!visible)
+                billboard = false;
+            if (symbolRenderer && symbolRenderer.gameObject != gameObject)
+                symbolRenderer.enabled = visible;
+        }
+
+        private void FaceCamera()
+        {
+            if (!symbolRenderer)
+                return;
+            if (!billboardCamera || !billboardCamera.isActiveAndEnabled)
+                billboardCamera = Camera.main;
+            if (billboardCamera)
+                symbolRenderer.transform.rotation = billboardCamera.transform.rotation;
+        }
+
+        private void ApplyOutlineMaterial(Material material)
+        {
             if (!material)
                 return;
 
